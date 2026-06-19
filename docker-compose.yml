@@ -1,0 +1,84 @@
+version: "3.9"
+
+services:
+
+  # ── PostgreSQL ────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: wifimonitor_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: wifimonitor
+      POSTGRES_USER: wifiuser
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-securepassword123}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wifiuser -d wifimonitor"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Backend API ───────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: wifimonitor_backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://wifiuser:${POSTGRES_PASSWORD:-securepassword123}@db:5432/wifimonitor
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-production}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-in-production}
+      DEBUG: "false"
+      ALLOWED_ORIGINS: '["http://localhost","http://localhost:80","http://frontend"]'
+      SCAN_INTERVAL_SECONDS: ${SCAN_INTERVAL_SECONDS:-30}
+      AI_PROVIDER: ${AI_PROVIDER:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      MAC_VENDOR_API_KEY: ${MAC_VENDOR_API_KEY:-}
+    volumes:
+      - ./backend/reports:/app/reports
+    ports:
+      - "8000:8000"
+    # Network scanning needs host networking OR NET_ADMIN capability
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    network_mode: host   # Required for ARP scanning to see LAN devices
+    # Override network_mode for non-scanning deployments:
+    # networks:
+    #   - wifimonitor_net
+
+  # ── Frontend ──────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: wifimonitor_frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    # Note: when backend uses host network, frontend proxy needs host IP
+    # Update nginx.conf if needed
+
+volumes:
+  postgres_data:
+
+networks:
+  wifimonitor_net:
+    driver: bridge

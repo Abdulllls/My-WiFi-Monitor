@@ -1,0 +1,31 @@
+version: "3.9"
+
+# Development compose — uses SQLite, no postgres needed
+services:
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: wifimonitor_backend_dev
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: sqlite+aiosqlite:///./wifi_monitor.db
+      SECRET_KEY: dev-secret-key-change-in-prod
+      JWT_SECRET_KEY: dev-jwt-key-change-in-prod
+      DEBUG: "true"
+      ALLOWED_ORIGINS: '["http://localhost:5173","http://localhost:3000"]'
+      SCAN_INTERVAL_SECONDS: "30"
+      AI_PROVIDER: ${AI_PROVIDER:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    volumes:
+      - ./backend:/app
+      - ./backend/reports:/app/reports
+    ports:
+      - "8000:8000"
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    network_mode: host
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
